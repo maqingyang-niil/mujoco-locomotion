@@ -121,8 +121,8 @@ def main():
     reachable_y=0.5*reachable_x
     speed_ok=asked_x<=reachable_x+1e-6 and asked_y<=reachable_y+1e-6
     print()
-    print("vx requested/reachable    :%.2f / %.2f" % (asked_x,asked_y))
-    print("vy requested/reachable    :%.2f / %.2f" % (asked_y,asked_y))
+    print("vx requested/reachable    :%.2f / %.2f" % (asked_x,reachable_x))
+    print("vy requested/reachable    :%.2f / %.2f" % (asked_y,reachable_y))
     print("torque verdicr            :%s" % ("OK" if torque_ok else "NOT OK"))
     print("speed verdicr             :%s" % ("OK" if speed_ok else "NOT OK"))
 
@@ -142,14 +142,15 @@ def main():
 
     section("步态参数检测")
     # 潜在提升点，env.command_sampler.gait
-    offsets,duty=gait_params("trot")
-    rows=[]
-    for phase in np.linspace(0,1,8,endpoint=False):
-        d=desired_contact(phase,offsets,duty)
-        rows.append("  phi=%.2f  " % phase + " ".join(
-            ("[]" if x else "..") for x in d))
-    print("  " + "   ".join(env.FOOT_GEOM_NAMES))
-    print("\n".join(rows))
+    for gait in cmd_cfg["gaits"]:
+        offsets,duty=gait_params("trot")
+        rows=[]
+        for phase in np.linspace(0,1,8,endpoint=False):
+            d=desired_contact(phase,offsets,duty)
+            rows.append("  phi=%.2f  " % phase + " ".join(
+                ("[]" if x else "..") for x in d))
+        print("  " + "   ".join(env.FOOT_GEOM_NAMES))
+        print("\n".join(rows))
 
     section("随机动作测试 %d steps" % args.steps)
     obs,_=env.reset(seed=1)

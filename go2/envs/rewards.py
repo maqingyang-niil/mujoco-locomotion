@@ -43,7 +43,8 @@ class RewardState:
     
 
     # 命令
-    cmd:np.ndarray                             # (4,) 命令：x方向线速度，y方向线速度，yaw方向角速度,机身高度
+    cmd:np.ndarray                             # (3,) 命令：x方向线速度，y方向线速度，yaw方向角速度
+    cmd_base_height:float                      # 机身高度
 
     # 终止
     undesired_contacts:float                   # 非足触地次数
@@ -122,7 +123,7 @@ def orientation(r:RewardState):
 # 机身高度
 def base_height(r:RewardState):
     xp=_backend(r.base_height)
-    return xp.square(r.base_height-r.cmd[3])
+    return xp.square(r.base_height-r.cmd_base_height)
 
 # 力矩大小
 def torques(r:RewardState):

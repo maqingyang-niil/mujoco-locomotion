@@ -156,7 +156,7 @@ class Go2Env(gym.Env):
 
         # 动作状态空间
         self.action_space=spaces.Box(low=-1.0,high=1.0,shape=(self.n_jnts,),dtype=np.float32)
-        self.obs_dim=14+self.n_jnts*3
+        self.obs_dim=20+self.n_jnts*3
         self.observation_space=spaces.Box(low=-np.inf,high=np.inf,shape=(self.obs_dim,),dtype=np.float32)
 
         # episode状态
@@ -392,12 +392,15 @@ class Go2Env(gym.Env):
     12:当前关节速度
     12:上一步动作
     3:速度命令
-    2:步态时钟
+    8:四条腿各自的步态时钟
     '''
     def _get_obs(self):
         jnt_pos=self.data.qpos[7:]-self.default_jnt_pos
         jnt_vel=self.data.qvel[6:]
-        phase=2.0*np.pi*self.gait_phase
+        foot_clock=gait_module.clock_signal(
+            self.gait_phase,
+            self._gait_offsets,
+        )
         obs=np.concatenate(
             [
                 self._base_proj_gravity(),
@@ -407,7 +410,7 @@ class Go2Env(gym.Env):
                 jnt_vel*self.OBS_SCALE_JNT_VEL,
                 self.prev_action,
                 self.command.vel*self.OBS_SCALE_CMD,
-                [np.sin(phase),np.cos(phase)],
+                foot_clock,
             ]
         )
         if self.obs_noise_scale>0.0:
@@ -436,7 +439,8 @@ class Go2Env(gym.Env):
             foot_vel_xy=self._foot_vel_xy(),
             foot_height=self._foot_height(),
             target_swing_time=self._target_swing_time(),
-            cmd=np.concatenate([self.command.vel,[self.command.base_height]]),
+            cmd=self.command.vel,
+            cmd_base_height=self.command.base_height,
             undesired_contacts=undesired,
             dt=self.dt,
             lin_vel_sigma=self.lin_vel_sigma,

@@ -1,5 +1,4 @@
 from __future__ import annotations
-import enum
 import numpy as np
 
 
@@ -53,6 +52,7 @@ class BraxPolicy:
                 weights=[z["w%d"%i]for i in range(n)],
                 biases=[z["b%d"%i]for i in range(n)],
                 action_size=int(z["action_size"]),
+                activation=str(z["activation"]),
                 meta=meta,
             )
 
@@ -80,7 +80,7 @@ class BraxPolicy:
         for i,(w,b) in enumerate(zip(self.weights,self.biases)):
             x=x@w+b
             if i!=last:
-                h=self._act(x)
+                x=self._act(x)
         return x
 
     def __call__(self,obs):

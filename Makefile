@@ -5,7 +5,7 @@ PY ?=uv run python -m
 CONFIG ?=go2/configs/training_config.yaml
 MODEL ?=go2/models/$(RUN)_final.zip
 VECNORMALIZE ?= go2/models/$(RUN)_vecnormalize.pkl
-GAIT ?=pace
+GAIT ?=trot
 
 
 
