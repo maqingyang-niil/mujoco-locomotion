@@ -20,6 +20,11 @@ dependencies = [
 [project.scripts]
 mujoco-rl = "mujoco_rl:main"
 
+[project.optional-dependencies]
+gpu = [
+    "jax[cuda13]>=0.10.2",
+]
+
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
 build-backend = "uv_build"
