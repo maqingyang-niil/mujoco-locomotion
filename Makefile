@@ -8,7 +8,7 @@ VECNORMALIZE ?= go2/models/$(RUN)_vecnormalize.pkl
 GAIT ?=trot
 MJX_ARGS ?=
 MJX_OUT ?= go2/models/go2_mjx_params.pkl
-
+MJX_SMOKE_OUT ?= go2/models/go2_mjx_smoke.pkl
 
 check:
 	$(PY) go2.scripts.check_env
