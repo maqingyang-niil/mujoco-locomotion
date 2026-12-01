@@ -77,6 +77,12 @@ def gait_phase(r:RewardState):
     matches=r.contact*r.desired_contact+(1.0-r.contact)*(1.0-r.desired_contact)
     return xp.mean(matches)
 
+# 摆动期触地
+def swing_contact(r:RewardState):
+    xp=_backend(r.contact)
+    contact=r.contact*(1.0-r.desired_contact)
+    return xp.mean(contact)
+
 # 脚腾空时间
 '''
 计算速度命令足够大才计算腾空奖励
@@ -164,6 +170,7 @@ REWARD_TERMS={
     "track_lin_vel_xy":   track_lin_vel_xy,
     "track_ang_vel_yaw":  track_ang_vel_yaw,
     "gait_phase":         gait_phase,
+    "swing_contact":      swing_contact,
     "foot_air_time":      foot_air_time,
     "foot_height":        foot_height,
     "lin_vel_z":          lin_vel_z,
@@ -184,6 +191,7 @@ REWARD_WEIGHTS_DEFAULT={
     "track_lin_vel_xy":   1.5,
     "track_ang_vel_yaw":  0.75,
     "gait_phase":         1.5,
+    "swing_contact":      -1.0,
     "foot_air_time":      1.0,
     "foot_height":        -30.0,
     "lin_vel_z":          -2.0,
