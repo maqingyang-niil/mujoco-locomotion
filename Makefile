@@ -6,8 +6,8 @@ CONFIG ?=go2/configs/training_config.yaml
 MODEL ?=go2/models/$(RUN)_final.zip
 VECNORMALIZE ?= go2/models/$(RUN)_vecnormalize.pkl
 GAIT ?=trot
-
-
+MJX_ARGS ?=
+MJX_OUT ?= go2/models/go2_mjx_params.pkl
 
 
 check:
@@ -33,3 +33,16 @@ gait-analysis:
 		--model $(MODEL) \
 		--vec-normalize $(VECNORMALIZE) \
 		--gait $(GAIT)
+
+train-mjx:
+	$(PY) go2.mjx.train_mjx \
+		--config $(CONFIG) \
+		--out $(MJX_OUT) \
+		$(MJX_ARGS)
+
+train-mjx-smoke:
+	$(PY) go2.mjx.train_mjx \
+		--config $(CONFIG) \
+		--out $(MJX_SMOKE_OUT) \
+		--smoke \
+		$(MJX_ARGS)	
