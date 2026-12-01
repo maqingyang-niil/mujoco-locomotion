@@ -1,4 +1,5 @@
 import argparse
+from cmath import phase
 import os
 import pickle
 import sys
@@ -122,7 +123,7 @@ def report(contacts,phases,vels,gait,dt,command):
 
     print("\ncommanded gait      : %s (reference offsets %s, duty %.2f)"
           % (gait, tuple(ref_offsets), ref_duty))
-    print("commanded velocity  : vx=%.2f vy=%.2f yaw=%.2f"
+    print("commanded velocity  : vx=%.3f vy=%.3f yaw=%.3f"
           % (command[0], command[1], command[2]))
     print("achieved velocity   : vx=%.3f vy=%.3f"
           % (vels[:, 0].mean(), vels[:, 1].mean()))
@@ -144,15 +145,13 @@ def report(contacts,phases,vels,gait,dt,command):
     # The interpretation the numbers are actually for.
     notes = []
     if duty.mean() > ref_duty + 0.15:
-        notes.append("Feet stay down longer than commanded: the policy is "
-                     "shuffling rather than swinging. Raise feet_air_time.")
+        notes.append("脚接触地面的时间长于命令要求的,更多的是shuffle而不是swing")
     if matched < 0.7:
-        notes.append("Poor schedule match: either gait_phase's weight is too "
-                     "low, or the commanded frequency is outside what the "
-                     "policy was trained on.")
-    if np.nanmax(np.abs(offsets - ref_offsets)) > 0.2:
-        notes.append("Measured phase offsets do not match the reference: the "
-                     "policy is running a different gait from the one asked for.")
+        notes.append("脚的触地顺序和命令要求而的触地顺序偏差大,要么是gait_phase比重太小,要么是gait_frequency设置的太高")
+    phase_error=np.abs(offsets-ref_offsets)
+    phase_error=np.minimum(phase_error,1.0-phase_error)
+    if np.nanmax(phase_error) > 0.2:
+        notes.append("被测步态不和命令步态匹配,当前策略运行的是另一个步态")
     if notes:
         print("\nnotes:")
         for n in notes:
