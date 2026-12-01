@@ -4,10 +4,6 @@ import time
 import jax
 import jax.numpy as jnp
 from brax.envs.base import Env,State
-from numpy import flip
-from sympy import im
-from torch import T
-from go2.envs import rewards
 from go2.envs.commands import ranges_from_config
 from go2.mjx.env_mjx import Go2MJXEnv
 import os

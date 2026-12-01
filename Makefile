@@ -44,5 +44,4 @@ train-mjx-smoke:
 	$(PY) go2.mjx.train_mjx \
 		--config $(CONFIG) \
 		--out $(MJX_SMOKE_OUT) \
-		--smoke \
-		$(MJX_ARGS)	
+		--smoke
