@@ -3,13 +3,11 @@ import jax.numpy as jnp
 import mujoco
 import numpy as np
 from pathlib import Path
-
-from sympy import Q
-from go2.envs import rewards
 from go2.envs.commands import CommandRanges
 from mujoco import mjx
 from go2.envs import gaits as gait_module
 from go2.envs import rewards as reward_module
+
 GO2_TORQUE_LIMITS=np.tile([23.7,23.7,45.43],4)
 OBS_SCALE_ANG_VEL=0.25
 OBS_SCALE_LIN_VEL=2.0
@@ -36,6 +34,9 @@ def make_torque_actuators(m:mujoco.MjModel)->None:
     m.actuator_forcelimited[:]=0.0
 
 def quat_rotate_inverse(q,v):
+    '''
+    把向量从世界坐标系旋转到机器人的本体坐标系上来
+    '''
     w=q[0]
     u=q[1:4]
     t=2.0*jnp.cross(u,v)
@@ -95,15 +96,16 @@ class Go2MJXEnv:
         key_id=mujoco.mj_name2id(self.mj_model,mujoco.mjtObj.mjOBJ_KEY,"home")
         if key_id<0:
             raise RuntimeError("The MJCF has no 'home' keyframe")
-
         self.init_qpos=jnp.array(self.mj_model.key_qpos[key_id])
         self.default_joint_pos=self.init_qpos[7:]
+
         self.n_jnts=self.mj_model.nu
         jnts_ids=self.mj_model.actuator_trnid[:,0]
         ranges=self.mj_model.jnt_range[jnts_ids]
         span=ranges[:,1]-ranges[:,0]
         self.soft_jnt_limits=jnp.array([ranges[:,0]+0.05*span,ranges[:,1]-0.05*span]).T
         self.torque_limits=jnp.array(self.mj_model.actuator_ctrlrange[:,1])
+
         self.floor_geom_id=mujoco.mj_name2id(self.mj_model,mujoco.mjtObj.mjOBJ_GEOM,"floor")
         self.foot_geom_ids=jnp.array([mujoco.mj_name2id(self.mj_model,mujoco.mjtObj.mjOBJ_GEOM,n)for n in FOOT_GEOM_NAMES])
         self.foot_radius=float(self.mj_model.geom_size[mujoco.mj_name2id(self.mj_model,mujoco.mjtObj.mjOBJ_GEOM,FOOT_GEOM_NAMES[0])][0])
@@ -111,6 +113,8 @@ class Go2MJXEnv:
         base_id=mujoco.mj_name2id(self.mj_model,mujoco.mjtObj.mjOBJ_BODY,"base")
         self.base_body_id=base_id
         foot_set=set(int(g) for g in self.foot_geom_ids)
+        # 从全部的geom中筛选属于base这个刚体，但是不属于脚，并且分配了至少一个碰撞类的geom
+        # 第二个判断条件有点多余了
         self.trunk_geom_ids=jnp.array([
             g for g in range(self.mj_model.ngeom)
             if self.mj_model.geom_bodyid[g]==base_id and g not in foot_set
@@ -135,7 +139,19 @@ class Go2MJXEnv:
         self.push_force=push_force
         self.obs_noise_scale=obs_noise_scale
         self.max_episode_steps=episode_length
-        self.obs_size=20+self.n_jnts*3
+        num_proj_gravity=3
+        num_base_ang_vel=3
+        num_base_lin_vel=3
+        num_command_vel=3
+        num_clock_signal=8
+        self.obs_size=(
+            num_proj_gravity
+            +num_base_ang_vel
+            +num_base_lin_vel
+            +num_command_vel
+            +num_clock_signal
+            +self.n_jnts*3
+        )
         self.action_size=self.n_jnts
 
     @property
@@ -143,6 +159,10 @@ class Go2MJXEnv:
         return self.sys
 
     def sample_command(self,rng:jax.Array):
+        '''
+        JAX需要显式传递密钥,每次需要多个密钥就需要拆分密钥
+        随机生成速度,步频,机身高度控制命令,其中y方向线速度需要放缩0.5倍
+        '''
         r=self.ranges
         k1,k2,k3,k4,k5,k6=jax.random.split(rng,6)
         vx=jax.random.uniform(k1,minval=r.lin_vel_x[0],maxval=r.lin_vel_x[1])
@@ -160,6 +180,12 @@ class Go2MJXEnv:
         return cmd,freq,height
 
     def _contacts(self,data):
+        '''
+        有效接触被视为碰撞距离小于0
+        先把与地面接触的设为true
+        然后取出一对碰撞geom中不是地面的那个geom
+        foot hits为碰撞中另一个是足部并且为有效接触的
+        '''
 
         contact=data._impl.contact
         geom=contact.geom
@@ -181,9 +207,30 @@ class Go2MJXEnv:
         return foot_contact,undesired,trunk
 
     def _feet_vel_xy(self,data):
-        return data.cvel[self.foot_body_ids][:,3:5]
+        '''
+        脚所属body的水平速度
+        '''
+        foot_cvel=data.cvel[self.foot_body_ids]
+        ang_vel=foot_cvel[:,:3]
+        lin_vel=foot_cvel[:,3:6]
+        foot_pos=data.geom_xpos[self.foot_geom_ids]
+        foot_body_pos=data.geom_xpos[self.foot_body_ids]
+        offset=foot_pos-foot_body_pos
+        foot_vel=lin_vel+jnp.cross(ang_vel,offset)
+        return foot_vel[:,:2]
 
-    def _obs(self,data,prev_action,cmd,phase,rng=None):
+    def _obs(self,data,prev_action,cmd,phase,rng=None)->jax.Array:
+        '''
+        构造observation,包含：
+        重力方向:3
+        角速度:3
+        线速度:3
+        关节位置:12
+        关节速度:12
+        前一个动作:12
+        控制命令:3
+        脚步时钟:8
+        '''
         quat=data.qpos[3:7]
         proj_g=quat_rotate_inverse(quat,jnp.array([0.0,0.0,-1.0]))
         ang_b=quat_rotate_inverse(quat,data.qvel[3:6])
@@ -205,7 +252,7 @@ class Go2MJXEnv:
             obs=obs+jax.random.normal(rng,obs.shape)*self.obs_noise_scale
         return obs
 
-    def reset(self,rng):
+    def reset(self,rng)->dict:
         (rng,
          k_jnt,
          k_h,
@@ -220,6 +267,7 @@ class Go2MJXEnv:
          k_kd,
          k_push,
          k_obs)=jax.random.split(rng,14)
+        # 随机初始状态：关节位置、机身高度、四元数、线速度、角速度、关节速度
         qpos=self.init_qpos
         n=self.reset_noise_scale
         qpos=qpos.at[7:].add(jax.random.uniform(k_jnt,(self.n_jnts,),minval=-n,maxval=n))
@@ -227,7 +275,6 @@ class Go2MJXEnv:
         yaw=jax.random.uniform(k_yaw,minval=-jnp.pi,maxval=jnp.pi)
         rp=jax.random.uniform(k_rp,(2,),minval=-0.05,maxval=0.05)
         qpos=qpos.at[3:7].set(_euler_to_quat(rp[0],rp[1],yaw))
-
         qvel=jnp.zeros(self.mj_model.nv)
         qvel=qvel.at[0:3].set(jax.random.uniform(k_v,(3,),minval=-0.3,maxval=0.3))
         qvel=qvel.at[3:6].set(jax.random.uniform(k_w,(3,),minval=-0.3,maxval=0.3))
@@ -237,6 +284,7 @@ class Go2MJXEnv:
         data=mjx.make_data(self.sys).replace(qpos=qpos,qvel=qvel)
         data=mjx.forward(self.sys,data)
 
+        # 防止脚被生成在地面之下
         foot_z=data.geom_xpos[self.foot_geom_ids,2]-self.foot_radius
         lift=jnp.maximum(0.0,0.002-jnp.min(foot_z))
         qpos=qpos.at[2].add(lift)
@@ -254,6 +302,7 @@ class Go2MJXEnv:
 
         push_countdown=jax.random.uniform(k_push,minval=self.push_interval_s[0],maxval=self.push_interval_s[1])
 
+        # 返回值是一个 JAX PyTree的字典
         return dict(
             data=data,
             rng=rng,
@@ -301,6 +350,13 @@ class Go2MJXEnv:
         return data.replace(xfrc_applied=xfrc),new_countdown,new_remaining
 
     def step(self,state,action):
+        '''
+        解析action
+        pd控制decimation步
+        整理步态参数
+        整理奖励参数,计算奖励
+        检测是否提前中断
+        '''
         action=jnp.clip(action,-1.0,1.0)
         target=self.default_joint_pos+action*self.action_scale
         rng,k_push,k_obs,k_cmd=jax.random.split(state["rng"],4)
@@ -314,11 +370,16 @@ class Go2MJXEnv:
         kd=self.kd*state["kd_scale"]
 
         def _pd_step(data,_):
+            '''
+            data 传递给下一次迭代
+            torque 收集起来
+            '''
             torque=kp*(target-data.qpos[7:])-kd*data.qvel[6:]
             torque=jnp.clip(torque,-self.torque_limits,self.torque_limits)
             data=mjx.step(self.sys,data.replace(ctrl=torque))
             return data,torque
 
+    
         data,torques=jax.lax.scan(_pd_step,data,None,length=self.decimation)
         last_torque=torques[-1]
 
@@ -362,17 +423,32 @@ class Go2MJXEnv:
         total,terms=reward_module.compute(r_state,self.weights)
         reward=total*self.dt
 
+        # 是否提前结束
         proj_gz=r_state.proj_gravity[2]
         done=(trunk|(data.qpos[2]<self.min_base_height)|(proj_gz>-jnp.cos(self.max_pitch_roll))).astype(jnp.float32)
         step=state["step"]+1
+        truncated=(step>=self.max_episode_steps).astype(jnp.float32)
 
+        # 采样动作
         resample=(step%self.command_resample_steps)==0
         new_cmd,new_freq,new_height=self.sample_command(k_cmd)
         cmd=jnp.where(resample,new_cmd,state["cmd"])
         gait_freq=jnp.where(resample,new_freq,state["gait_freq"])
         cmd_height=jnp.where(resample,new_height,state["cmd_height"])
-        truncated=(step>=self.max_episode_steps).astype(jnp.float32)
 
+        # 新状态，和reset函数的返回值是一样的字典
+        '''
+        具体的变化是
+        data变化
+        phase向前一个dt策略步时间
+        prev_action保存当前输入的action,就变成了上一步动作
+        prev_joint_vel保存scan最后一步的力矩,就变成了上一步力矩
+        step增加1
+        obs是物理仿真完成后的新观测
+        reward控制步的总奖励
+        done机器人是否因摔倒,机身过低,pl过大终止
+        truncated是否到达最大步
+        '''
         return dict(
             data=data,
             rng=rng,

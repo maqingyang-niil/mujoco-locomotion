@@ -1,7 +1,6 @@
 '''
 针对环境的快速检查,每次训练之前调用这个
 '''
-
 import argparse
 from pathlib import Path
 from random import sample
@@ -200,8 +199,9 @@ def main():
     configured = {k for k, w in env.reward_weights.items() if w != 0.0}
     missing = configured - logged
     extra = logged - configured
-    print("configured non-zero terms : %d" % len(configured))
-    print("terms seen in info        : %d" % len(logged))
+    print("初始化非零奖励项个数        : %d" % len(configured))
+    print("info中实际奖励项个数        : %d" % len(logged))
+    print("reward items num verdict    : %s" % ("OK" if len(configured)==len(logged) else "NOT OK"))
     if missing:
         print("MISSING FROM INFO         : %s" % sorted(missing))
     if extra:
