@@ -1,20 +1,34 @@
-.PHONY: check train clear evaluate evaluate-grid gait_analysis
+.DEFAULT_GOAL := help
 
-RUN ?=go2_ppo
-PY ?=uv run python -m
-CONFIG ?=go2/configs/training_config.yaml
-MODEL ?=go2/models/$(RUN)_final.zip
-VECNORMALIZE ?= go2/models/$(RUN)_vecnormalize.pkl
-GAIT ?=trot
-MJX_ARGS ?=
-MJX_OUT ?= go2/models/go2_mjx_params.pkl
-MJX_SMOKE_OUT ?= go2/models/go2_mjx_smoke.pkl
 MENAGERIE_DIR := mujoco_menagerie
 MENAGERIE_URL := https://github.com/google-deepmind/mujoco_menagerie.git
 GO2_SCENE := $(MENAGERIE_DIR)/unitree_go2/scene.xml
 GO2_MJX_SCENE := $(MENAGERIE_DIR)/unitree_go2/scene_mjx.xml
 
-steup: setup-model
+.PHONY: help setup setup-model \
+        go2-check go2-train go2-clean \
+        go2-evaluate go2-evaluate-grid \
+        go2-play go2-gait-analysis \
+        go2-train-mjx go2-train-mjx-smoke \
+        go2-tensorboard
+
+help:
+	@echo "Repository commands:"
+	@echo "  make setup                  安装依赖并下载 MuJoCo Menagerie"
+	@echo ""
+	@echo "Go2 commands:"
+	@echo "  make go2-check              检查 Go2 环境"
+	@echo "  make go2-train              训练 Go2"
+	@echo "  make go2-clean              清理训练输出"
+	@echo "  make go2-evaluate           随机命令评估"
+	@echo "  make go2-evaluate-grid      固定速度网格评估"
+	@echo "  make go2-play               播放训练策略"
+	@echo "  make go2-gait-analysis      分析步态"
+	@echo "  make go2-train-mjx          运行 MJX 训练"
+	@echo "  make go2-train-mjx-smoke    运行 MJX 冒烟测试"
+	@echo "  make go2-tensorboard        启动 TensorBoard"
+
+setup: setup-model
 	uv sync
 
 setup-model:
@@ -24,41 +38,36 @@ setup-model:
 		echo "错误：$(MENAGERIE_DIR) 已存在，但缺少 Go2 模型"; \
 		exit 1; \
 	else \
+		echo "正在下载 MuJoCo Menagerie"; \
 		git clone --depth 1 "$(MENAGERIE_URL)" "$(MENAGERIE_DIR)"; \
 	fi
 
-check:
-	$(PY) go2.scripts.check_env
+go2-check:
+	$(MAKE) -C go2 check
 
-train:
-	$(PY) go2.scripts.train --config $(CONFIG)
-	
-clean:
-	$(PY) go2.scripts.clear
+go2-train:
+	$(MAKE) -C go2 train
 
-evaluate:
-	$(PY) go2.scripts.evaluate --model $(MODEL) --vec-normalize $(VECNORMALIZE) --episodes 10 --steps 3000
+go2-clean:
+	$(MAKE) -C go2 clean
 
-evaluate-grid:
-	$(PY) go2.scripts.evaluate --model $(MODEL) --vec-normalize $(VECNORMALIZE) --grid
+go2-evaluate:
+	$(MAKE) -C go2 evaluate
 
-play:
-	$(PY) go2.scripts.play --model $(MODEL) --vec-normalize $(VECNORMALIZE)
+go2-evaluate-grid:
+	$(MAKE) -C go2 evaluate-grid
 
-gait-analysis:
-	$(PY) go2.scripts.gait_analysis \
-		--model $(MODEL) \
-		--vec-normalize $(VECNORMALIZE) \
-		--gait $(GAIT)
+go2-play:
+	$(MAKE) -C go2 play
 
-train-mjx:
-	$(PY) go2.mjx.train_mjx \
-		--config $(CONFIG) \
-		--out $(MJX_OUT) \
-		$(MJX_ARGS)
+go2-gait-analysis:
+	$(MAKE) -C go2 gait-analysis
 
-train-mjx-smoke:
-	$(PY) go2.mjx.train_mjx \
-		--config $(CONFIG) \
-		--out $(MJX_SMOKE_OUT) \
-		--smoke
+go2-train-mjx:
+	$(MAKE) -C go2 train-mjx
+
+go2-train-mjx-smoke:
+	$(MAKE) -C go2 train-mjx-smoke
+
+go2-tensorboard:
+	$(MAKE) -C go2 tensorboard
