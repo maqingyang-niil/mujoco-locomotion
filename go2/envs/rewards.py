@@ -156,6 +156,12 @@ def foot_slip(r:RewardState):
     xp=_backend(r.foot_vel_xy)
     return xp.sum(xp.sum(xp.square(r.foot_vel_xy),axis=-1)*r.contact)
 
+def hip_deviation(r:RewardState):
+    xp=_backend(r.joint_pos)
+    hip_pos=r.joint_pos[::3]
+    default_hip_pos=r.default_joint_pos[::3]
+    return xp.sum(xp.square(hip_pos-default_hip_pos))
+
 # 站立
 def stand_still(r:RewardState):
     xp=_backend(r.joint_pos)
@@ -184,6 +190,7 @@ REWARD_TERMS={
     "joint_limit":        joint_limit,
     "collision":          collision,
     "foot_slip":          foot_slip,
+    "hip_deviation":      hip_deviation,
     "stand_still":        stand_still,
     "alive":              alive,
 }
@@ -205,6 +212,7 @@ REWARD_WEIGHTS_DEFAULT={
     "joint_limit":        -10,
     "collision":          -1.0,
     "foot_slip":          -0.05,
+    "hip_deviation":      -0.5,
     "stand_still":        -0.5,
     "alive":              0.25,
 }
