@@ -11,7 +11,10 @@ from .utils import _backend
 
 
 
-
+'''
+RewardState作为奖励的统一接口被传入到每个奖励函数中
+各个奖励函数中各取所需
+'''
 @dataclass
 class RewardState:
 
@@ -173,6 +176,7 @@ def alive(r:RewardState):
     xp=_backend(r.joint_pos)
     return xp.ones(())
 
+# 奖励名称到奖励函数的映射
 REWARD_TERMS={
     "track_lin_vel_xy":   track_lin_vel_xy,
     "track_ang_vel_yaw":  track_ang_vel_yaw,
@@ -195,6 +199,7 @@ REWARD_TERMS={
     "alive":              alive,
 }
 
+# 奖励权重
 REWARD_WEIGHTS_DEFAULT={
     "track_lin_vel_xy":   1.5,
     "track_ang_vel_yaw":  0.75,
@@ -234,7 +239,7 @@ def resolve_weights(cfg:dict):
 '''
 没有经过dt放缩的奖励之和,dt需要由被调用者提供计算
 '''
-def compute(state,weights:dict):
+def compute(state:RewardState,weights:dict):
     per_term={}
     total=0.0
     for name,weight in weights.items():

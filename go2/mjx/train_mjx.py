@@ -21,6 +21,10 @@ POLICY_HIDDEN = (512, 256, 128)
 VALUE_HIDDEN = (512, 256, 128)
 
 class BraxGo2(Env):
+    '''
+    继承Brax环境基类,把自己实现的Go2MJXEnv包装成Brax PPO认识的环境接口
+
+    '''
     _OWN_INFO_KEYS = ("rng","cmd","gait_freq","cmd_height","phase",
                       "prev_action","prev_joint_vel","feet_air_time",
                       "last_contact","step","kp_scale","kd_scale",
@@ -50,7 +54,11 @@ class BraxGo2(Env):
     def backend(self):
         return "mjx"
 
-    def _zero_metrics(self):
+    def _zero_metrics(self)->dict:
+        '''
+        metrics是一个训练日志字典,用来存储日志指标,我想记录什么信息
+        就可以往metrics中增加什么信息
+        '''
         m={"reward":jnp.array(0.0),"height":jnp.array(0.0)}
         for name,weight in self.env.weights.items():
             if weight!=0.0:
@@ -58,6 +66,9 @@ class BraxGo2(Env):
         return m
 
     def reset(self,rng):
+        '''
+        调用Go2MJXEnv的reset完成初始化,然后把返回的字典转化成Brax State
+        '''
         s=self.env.reset(rng)
         obs=s.pop("obs")
         reward=s.pop("reward")
@@ -69,13 +80,21 @@ class BraxGo2(Env):
         return State(pipeline_state=data,obs=obs,reward=reward,done=done,metrics=metrics,info=s)
 
     def step(self,state,action):
+        '''
+        首先从Brax的state中构造Go2MJXEnv需要的字典,
+        然后调用Go2MJXEnv的step函数
+        在从返回值中构造state
+        '''
+        #构造Go2MJXEnv需要的字典
         inner={k:state.info[k] for k in self._OWN_INFO_KEYS}
         inner["data"]=state.pipeline_state
         inner["obs"]=state.obs
         inner["reward"]=state.reward
         inner["done"]=state.done
 
+        # 调用Go2MJXEnv的step函数
         out,terms=self.env.step(inner,action)
+
 
         obs = out.pop("obs")
         reward = out.pop("reward")
@@ -85,8 +104,7 @@ class BraxGo2(Env):
         metrics = dict(state.metrics)
         metrics["reward"] = reward
         metrics["height"] = data.qpos[2]
-        # Per-term reward logging, the same diagnostic the CPU trainer provides
-        # (docs/13-training-diagnostics.md). Brax averages metrics for you.
+
         for name,value in terms.items():
             metrics["rew/"+name] = value*self.env.dt
 
