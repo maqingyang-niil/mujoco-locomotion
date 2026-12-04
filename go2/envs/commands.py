@@ -3,10 +3,6 @@ from dataclasses import dataclass
 from typing import Self
 from .gaits import GAITS_TYPES
 
-
-
-
-
 # 命令范围类
 @dataclass
 class CommandRanges:
@@ -51,13 +47,13 @@ class Command:
     base_height:float=0.3
 
     # 命令速度
-    '''
-    x方向线速度
-    y方向线速度
-    yaw方向角速度
-    '''
     @property
     def vel(self)->np.array:
+        '''
+        x方向线速度
+        y方向线速度
+        yaw方向角速度
+        '''
         return np.array(
             [
                 self.lin_vel_x,
@@ -68,17 +64,17 @@ class Command:
         )
 
     # 是否静止站立
-    '''
-    合速度模值小于0.1看作站立静止
-    '''
     @property
     def is_standing(self)->bool:
+        '''
+        合速度模值小于0.1看作站立静止
+        '''
         return float(np.linalg.norm(self.vel))<0.1
 
 class CommandSampler:
     def __init__(
         self,
-        ranges=None,
+        ranges:CommandRanges=None,
         stand_probability=0.10,
         resample_interval_s=5.0,
         gaits=("trot",),
@@ -87,7 +83,15 @@ class CommandSampler:
         max_speed=None,
         feasibility_margin=0.85,
     ):
-        self.ranges=ranges or CommandRanges()
+        # 检查gait类型
+        if not gaits:
+            raise ValueError("训练需要至少一种步态")
+        for g in gaits:
+            if g not in GAITS_TYPES:
+                raise RuntimeError("未知步态：%r" % g)
+        self.gaits=tuple(gaits)
+        initial_ranges=ranges or CommandRanges()
+        self.ranges={gait:initial_ranges for gait in self.gaits}
         self.stand_probability=stand_probability
         self.resample_interval_s=resample_interval_s
         self.gait_probability=gait_probability
@@ -95,18 +99,27 @@ class CommandSampler:
         self.max_speed=max_speed
         self.feasibility_margin=feasibility_margin
 
-        for g in gaits:
-            if g not in GAITS_TYPES:
-                raise RuntimeError("unknown gait %r"% g)
-        self.gaits=tuple(gaits)
+    # 根据gait设定采样器范围
+    def set_ranges(self,gait,ranges:CommandRanges):
+        if gait not in self.ranges:
+            raise KeyError("未知步态：%r" % gait)
+        if not isinstance(ranges,CommandRanges):
+            raise TypeError("ranges必须是CommandRanges类")
+        self.ranges[gait]=ranges
+
+    # 获取采样器范围
+    def get_ranges(self,gait)->CommandRanges:
+        if gait not in self.ranges:
+            raise KeyError("未知步态：%r" % gait)
+        return self.ranges[gait]
 
     # 从命令范围采样命令
     '''
     首先处理步态,步态频率以及基座高度,速度需要经过最大值clip后再放入命令中
     '''
     def sample(self,rng:np.random.Generator)->Command:
-        ranges=self.ranges
         gait=str(rng.choice(self.gaits,p=self.gait_probability))
+        ranges=self.ranges[gait]
         # 速度需要之后才处理
         cmd=Command(
             gait=gait,

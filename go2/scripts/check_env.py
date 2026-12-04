@@ -3,10 +3,9 @@
 '''
 import argparse
 from pathlib import Path
-from random import sample
 from go2.envs.gaits import gait_params
 import yaml
-from go2.envs.commands import CommandRanges, ranges_from_config
+from go2.envs.commands import ranges_from_config
 from go2.envs.go2_env import Go2Env
 from go2.envs.gaits import desired_contact
 import numpy as np
@@ -37,6 +36,8 @@ def main():
         stand_probability=cmd_cfg.get("stand_probability",0.10),
         command_resample_interval_s=cmd_cfg.get("resample_interval_s",5.0),
         gaits=tuple(cmd_cfg.get("gaits",["trot"])),
+        max_speed_per_hz=cmd_cfg.get("max_speed_per_hz",0.40),
+        max_speed=cmd_cfg.get("max_speed",1.0),
         feasibility_margin=cmd_cfg.get("feasibility_margin",0.85),
         randomize_dynamics=False,# 不作为检测对象
         push_enable=False,
@@ -87,7 +88,6 @@ def main():
     section("速度范围测试")
     stride=env.max_stride_length
     sampler=env.command_sampler
-    command_ranges=sampler.ranges
     margin=sampler.feasibility_margin
     torque_ok=env.kp*env.action_scale<env.torque_limits[1]
     print("action scale        : %.2f rad" % env.action_scale)
@@ -97,9 +97,6 @@ def main():
     print("max_speed           : %s" % sampler.max_speed)
     print("margin              : %.2f" % margin)
 
-    print("%-9s %12s %14s" % ("frequency", "static bound", "sampler limit"))
-    f_min,f_max=command_ranges.gait_frequency
-
     def sampler_limit(f):
         v=float("inf")
         if sampler.max_speed_per_hz:
@@ -107,23 +104,28 @@ def main():
         if sampler.max_speed:
             v=min(v,sampler.max_speed)
         return v*margin
-    freqs=np.append(np.arange(f_min,f_max,0.5),f_max)
-    for f in freqs:
-        limit = sampler_limit(f)
-        print(
-            "%7.1f Hz %11.2f %14.2f"
-            % (f, stride * f, limit)
-        )
-    asked_x=max(abs(x) for x in command_ranges.lin_vel_x)
-    asked_y=max(abs(y) for y in command_ranges.lin_vel_y)
-    reachable_x=sampler_limit(f_max)
-    reachable_y=0.5*reachable_x
-    speed_ok=asked_x<=reachable_x+1e-6 and asked_y<=reachable_y+1e-6
-    print()
-    print("vx requested/reachable    :%.2f / %.2f" % (asked_x,reachable_x))
-    print("vy requested/reachable    :%.2f / %.2f" % (asked_y,reachable_y))
-    print("torque verdicr            :%s" % ("OK" if torque_ok else "NOT OK"))
-    print("speed verdicr             :%s" % ("OK" if speed_ok else "NOT OK"))
+
+    for gait in sampler.gaits:
+        command_ranges=sampler.get_ranges(gait)
+        print()
+        print("[%s]"% gait)
+        print("%-9s %12s %14s" % ("frequency", "static bound", "sampler limit"))
+        f_min,f_max=command_ranges.gait_frequency
+        freqs=np.append(np.arange(f_min,f_max,0.5),f_max)
+        freqs = np.unique(freqs)
+        for f in freqs:
+            limit = sampler_limit(f)
+            print("%7.1f Hz %11.2f %14.2f"% (f, stride * f, limit))
+        asked_x=max(abs(x) for x in command_ranges.lin_vel_x)
+        asked_y=max(abs(y) for y in command_ranges.lin_vel_y)
+        reachable_x=sampler_limit(f_max)
+        reachable_y=0.5*reachable_x
+        speed_ok=asked_x<=reachable_x+1e-6 and asked_y<=reachable_y+1e-6
+        print()
+        print("vx requested/reachable    :%.2f / %.2f" % (asked_x,reachable_x))
+        print("vy requested/reachable    :%.2f / %.2f" % (asked_y,reachable_y))
+        print("torque verdict            :%s" % ("OK" if torque_ok else "NOT OK"))
+        print("speed verdict             :%s" % ("OK" if speed_ok else "NOT OK"))
 
     section("静止策略基线")
     rng=np.random.default_rng(0)
@@ -142,7 +144,7 @@ def main():
     section("步态参数检测")
     # 潜在提升点，env.command_sampler.gait
     for gait in cmd_cfg["gaits"]:
-        offsets,duty=gait_params("trot")
+        offsets,duty=gait_params(gait)
         rows=[]
         for phase in np.linspace(0,1,8,endpoint=False):
             d=desired_contact(phase,offsets,duty)

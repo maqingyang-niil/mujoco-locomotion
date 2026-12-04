@@ -139,6 +139,7 @@ def main():
             CommandCurriculumCallback(
                 initial_ranges=ranges_from_config(cmd_cfg.get("initial")),
                 final_ranges=ranges_from_config(cmd_cfg.get("final")),
+                gaits=tuple(cmd_cfg.get("gaits",["trot"])),
                 threshold=curriculum_cfg.get("threshold",0.85),
                 decay_threshold=curriculum_cfg.get("decay_threshold",0.55),
                 step=curriculum_cfg.get("step",0.05),

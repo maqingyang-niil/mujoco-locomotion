@@ -38,7 +38,7 @@ class Go2Env(gym.Env):
             command_resample_interval_s=5.0,
             max_speed_per_hz=0.40,
             max_speed=1.0,
-            feasibility_margin=0.15,
+            feasibility_margin=0.85,
             gaits=("trot",),
             #reward
             reward_weights=None,
@@ -181,10 +181,8 @@ class Go2Env(gym.Env):
         self.renderer=None
         self.camera=None
 
-    def set_command_ranges(self,ranges):
-        if isinstance(ranges,dict):
-            ranges=CommandRanges(**ranges)
-        self.command_sampler.ranges=ranges
+    def set_command_ranges(self,gait,ranges):
+        self.command_sampler.set_ranges(gait,ranges)
 
     # 设置命令
     '''
