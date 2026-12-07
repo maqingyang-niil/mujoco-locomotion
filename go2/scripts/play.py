@@ -1,17 +1,15 @@
 import argparse
-from json import load
 import os
 import numpy as np
 import mujoco
 import mujoco.viewer
-import sys
 import time
-from go2.envs.commands import CommandRanges
 from go2.envs.go2_env import Go2Env
 import pickle
 from pathlib import Path
 from go2.envs.gaits import GAITS_TYPES
 from go2.scripts.evaluate import load_policy
+import yaml
 
 GO2_ROOT=Path(__file__).resolve().parents[1]
 PROJ_ROOT=Path(__file__).resolve().parents[2]
@@ -130,19 +128,26 @@ def main():
     p=argparse.ArgumentParser(description="Manipulate the model in mujoco viewer")
     p.add_argument("--model",default=GO2_ROOT/"models"/"go2_ppo_final.zip")
     p.add_argument("--vec-normalize",default=None)
-    p.add_argument("--xml",default=PROJ_ROOT/"mujoco_menagerie"/"unitree_go2"/"scene.xml")
+    p.add_argument("--xml",default=None)
     p.add_argument("--random", action="store_true")
     p.add_argument("--realtime", type=float, default=1.0)
+    p.add_argument("--config",default=GO2_ROOT/"configs"/"training_config.yaml",)
     args=p.parse_args()
 
-    env=Go2Env(
-        xml_path=args.xml,
+    with open(args.config,encoding="utf-8")as f:
+        config=yaml.safe_load(f)
+
+    env_cfg=dict(config.get("environment")or {})
+    if args.xml is not None:
+        env_cfg["xml_path"]=args.xml
+
+    env_cfg.update(
         randomize_dynamics=False,
         push_enable=False,
         max_episode_steps=10**9,
-        command_ranges=CommandRanges(),
-        command_resample_interval_s=0.0
+        command_resample_interval_s=0.0,
     )
+    env=Go2Env(**env_cfg)
     if args.random:
         def predict(_obs):
             return env.action_space.sample()

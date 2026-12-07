@@ -2,9 +2,9 @@ import argparse
 import os
 import pickle
 import numpy as np
-from torch import grid_sampler_2d
 from pathlib import Path
 from go2.envs.go2_env import Go2Env
+import yaml
 
 GO2_ROOT=Path(__file__).resolve().parents[1]
 PROJ_ROOT=Path(__file__).resolve().parents[2]
@@ -90,14 +90,21 @@ def rollout(env:Go2Env,predict,command,steps,settle_steps=50,seed=0):
 关闭动作采样
 '''
 def make_env(args):
-    return Go2Env(
-        xml_path=args.xml,
+    with open(args.config,encoding="utf-8")as f:
+        config=yaml.safe_load(f)
+
+    env_cfg=dict(config.get("environment")or {})
+    if args.xml is not None:
+        env_cfg["xml_path"]=args.xml
+
+    env_cfg.update(
         render_mode="human" if args.render else None,
         randomize_dynamics=False,
         push_enable=False,
         command_resample_interval_s=0.0,
-        max_episode_steps=args.steps+10,
+        max_episode_steps=args.steps + 10,
     )
+    return Go2Env(**env_cfg)
 
 def print_table(rows, headers):
     widths = [max(len(str(h)), *(len(str(r[i])) for r in rows)) for i, h in enumerate(headers)]
@@ -145,7 +152,7 @@ def main():
     p=argparse.ArgumentParser(description="Evaluating a trained Go2 policy")
     p.add_argument("--model",default=GO2_ROOT/"models"/"go2_ppo_final.zip")
     p.add_argument("--vec-normalize",default=None)
-    p.add_argument("--xml",default=PROJ_ROOT/"mujoco_menagerie"/"unitree_go2"/"scene.xml")
+    p.add_argument("--xml",default=None)
     p.add_argument("--episodes",type=int,default=20)
     p.add_argument("--steps",type=int,default=400)
     p.add_argument("--cmd",type=float,nargs=3,default=None)

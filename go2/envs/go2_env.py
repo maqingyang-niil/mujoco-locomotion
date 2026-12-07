@@ -8,6 +8,7 @@ from gymnasium import spaces
 from .commands import CommandRanges,Command,CommandCurriculum,CommandSampler
 from . import gaits as gait_module
 from . import rewards as reward_module
+from .terrain import generate_heightfield
 class Go2Env(gym.Env):
     PROJECT_ROOT=Path(__file__).resolve().parents[2]
     FOOT_GEOM_NAMES=("FL","FR","RL","RR")
@@ -52,6 +53,9 @@ class Go2Env(gym.Env):
             #others
             render_mode=None,
             render_size=(640,480),
+            #rough terrain
+            terrain_enable=False,
+            terrain_height_range=(0.0,0.01),
             ):
         self.model=mujoco.MjModel.from_xml_path(str(xml_path))
         self.data=mujoco.MjData(self.model)
@@ -76,6 +80,8 @@ class Go2Env(gym.Env):
         self.push_interval_s=tuple(push_interval_s)
         self.push_duration_s=float(push_duration_s)
         self.push_force=tuple(push_force)
+        self.terrain_enable=terrain_enable
+        self.terrain_height_range=tuple(terrain_height_range)
 
         # keyframe是模型中预先保存的一组机器人状态
         self._home_key_id=mujoco.mj_name2id(self.model,mujoco.mjtObj.mjOBJ_KEY,"home")
@@ -102,6 +108,12 @@ class Go2Env(gym.Env):
                 raise RuntimeError("Foot geom %r not found"% name)
             self.foot_geom_ids.append(geom_id)
         self.foot_geom_ids=np.array(self.foot_geom_ids,dtype=np.int32)
+
+        # 查找hfield
+        self.hfield_id=mujoco.mj_name2id(self.model,mujoco.mjtObj.mjOBJ_HFIELD,"rough_terrain")
+        if self.terrain_enable and self.hfield_id<0:
+            raise RuntimeError("terrain_enable=ture but sence has no hfield named 'rough_terrain'")
+        self.terrain_heights=None
 
         #足部球体半径
         self.foot_radius=float(self.model.geom_size[self.foot_geom_ids[0]][0])
@@ -180,6 +192,59 @@ class Go2Env(gym.Env):
         self.viewer=None
         self.renderer=None
         self.camera=None
+
+    def _randomize_terrain(self):
+        if not self.terrain_enable:
+            self.terrain_heights=None
+            return
+        nrow=int(self.model.hfield_nrow[self.hfield_id])
+        ncol=int(self.model.hfield_ncol[self.hfield_id])
+        address=int(self.model.hfield_adr[self.hfield_id])
+        half_x,half_y,elevation_z,_=self.model.hfield_size[self.hfield_id]
+        geom_z=float(self.model.geom_pos[self.floor_geom_id,2])
+        amplitude=self.np_random.uniform(*self.terrain_height_range)
+        heights=generate_heightfield(self.np_random,nrow,ncol,float(half_x),float(half_y),float(amplitude))
+        normalized=np.clip((heights-geom_z)/elevation_z,0.0,1.0)
+        count=nrow*ncol
+        self.model.hfield_data[address:address+count]=normalized.astype(np.float32).ravel()
+        self.terrain_heights=normalized*elevation_z+geom_z
+
+    def _terrain_height(self,x:float,y:float)->float:
+        if not self.terrain_enable or self.terrain_heights is None:
+            return 0.0
+        heights=self.terrain_heights
+        nrow,ncol=heights.shape
+        half_x,half_y=self.model.hfield_size[self.hfield_id,:2]
+        floor_x,floor_y=self.model.geom_pos[self.floor_geom_id,:2]
+        local_x=x-floor_x
+        local_y=y-floor_y
+        col = (local_x + half_x) / (2.0 * half_x) * (ncol - 1)
+        row = (local_y + half_y) / (2.0 * half_y) * (nrow - 1)
+
+        col = float(np.clip(col, 0.0, ncol - 1))
+        row = float(np.clip(row, 0.0, nrow - 1))
+
+        c0 = int(np.floor(col))
+        r0 = int(np.floor(row))
+        c1 = min(c0 + 1, ncol - 1)
+        r1 = min(r0 + 1, nrow - 1)
+
+        dc = col - c0
+        dr = row - r0
+
+        return float(
+            (1.0 - dr) * (1.0 - dc) * heights[r0, c0]
+            + (1.0 - dr) * dc * heights[r0, c1]
+            + dr * (1.0 - dc) * heights[r1, c0]
+            + dr * dc * heights[r1, c1]
+        )
+
+    # 相对基座高度
+    def _base_height(self)->float:
+        x=float(self.data.qpos[0])
+        y=float(self.data.qpos[1])
+        ground_height=self._terrain_height(x,y)
+        return float(self.data.qpos[2]-ground_height)
 
     def set_command_ranges(self,gait,ranges):
         self.command_sampler.set_ranges(gait,ranges)
@@ -370,8 +435,10 @@ class Go2Env(gym.Env):
 
     # 脚高度
     def _foot_height(self):
-        return self.data.geom_xpos[self.foot_geom_ids][:,2]
-
+        foot_pos=self.data.geom_xpos[self.foot_geom_ids]
+        ground_height=np.array([self._terrain_height(float(pos[0]),float(pos[1])) for pos in foot_pos])
+        return foot_pos[:,2]-ground_height
+    
     # 脚xy方向的速度
     def _foot_vel_xy(self):
         out=np.zeros((4,2))
@@ -421,7 +488,7 @@ class Go2Env(gym.Env):
             lin_vel_base=self._base_lin_vel(),
             ang_vel_base=self._base_ang_vel(),
             proj_gravity=self._base_proj_gravity(),
-            base_height=float(self.data.qpos[2]),
+            base_height=self._base_height(),
             joint_pos=self.data.qpos[7:].copy(),
             joint_vel=self.data.qvel[6:].copy(),
             joint_vel_prev=self.prev_jnt_vel.copy(),
@@ -522,6 +589,7 @@ class Go2Env(gym.Env):
     def reset(self,seed=None,options=None):
         super().reset(seed=seed)
         mujoco.mj_resetDataKeyframe(self.model,self.data,self._home_key_id)
+        self._randomize_terrain()
         n=self.reset_noise_scale
         self.data.qpos[7:]+=self.np_random.uniform(-n,n,size=self.n_jnts)
         self.data.qpos[2]+=self.np_random.uniform(-0.02,0.05)
@@ -538,8 +606,11 @@ class Go2Env(gym.Env):
         mujoco.mj_forward(self.model,self.data)
 
         # 防止脚生成在地面以下
-        foot_z=self.data.geom_xpos[self.foot_geom_ids][:,2]-self.foot_radius
-        lift=max(0.0,0.002-float(foot_z.min()))
+        foot_pos=self.data.geom_xpos[self.foot_geom_ids]
+        ground_height=np.array([self._terrain_height(float(pos[0]),float(pos[1])) for pos in foot_pos])
+        foot_bottom=foot_pos[:,2]-self.foot_radius
+        clearance=foot_bottom-ground_height
+        lift=max(0.0,0.002-float(clearance.min()))
         if lift>0.0:
             self.data.qpos[2]+=lift
             mujoco.mj_forward(self.model,self.data)
@@ -572,7 +643,7 @@ class Go2Env(gym.Env):
     def _check_termination(self,trunk:bool):
         if trunk:
             return True
-        if self.data.qpos[2]<self.base_height_min:
+        if self._base_height()<self.base_height_min:
             return True
         gz=self._base_proj_gravity()[2]
         return bool(gz>-np.cos(self.pitch_roll_max))
@@ -634,7 +705,7 @@ class Go2Env(gym.Env):
         ang_err=float(abs(state.cmd[2]-state.ang_vel_base[2]))
         info = {
             "x_position":float(self.data.qpos[0]),
-            "base_height":float(self.data.qpos[2]),
+            "base_height":self._base_height(),
             "lin_vel_b":state.lin_vel_base.copy(),
             "ang_vel_b":state.ang_vel_base.copy(),
             "cmd":state.cmd.copy(),

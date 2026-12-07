@@ -1,10 +1,10 @@
 .DEFAULT_GOAL := help
 
 ROOT := ..
-RUN ?= go2_ppo
+RUN ?= go2_ppo_rough
 UV := cd $(ROOT) && uv run
 PY := $(UV) python -m
-CONFIG ?= go2/configs/training_config.yaml
+CONFIG ?= go2/configs/rough_terrain_config.yaml
 MODEL ?= go2/models/$(RUN)_final.zip
 VECNORMALIZE ?= go2/models/$(RUN)_vecnormalize.pkl
 GAIT ?= trot
@@ -69,6 +69,7 @@ evaluate:
 		--vec-normalize $(VECNORMALIZE) \
 		--episodes $(EVAL_EPISODES) \
 		--steps $(EVAL_STEPS) \
+		--config $(CONFIG) \
 		$(EVAL_ARGS)
 
 evaluate-grid:
@@ -78,6 +79,7 @@ evaluate-grid:
 		--vec-normalize $(VECNORMALIZE) \
 		--grid \
 		--steps $(GRID_STEPS) \
+		--config $(CONFIG) \
 		$(EVAL_ARGS)
 
 play:
@@ -85,6 +87,7 @@ play:
 	$(PY) go2.scripts.play \
 		--model $(MODEL) \
 		--vec-normalize $(VECNORMALIZE) \
+		--config $(CONFIG) \
 		$(PLAY_ARGS)
 
 gait-analysis:

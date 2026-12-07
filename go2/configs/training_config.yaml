@@ -1,7 +1,3 @@
-
-
-
-
 environment:
   xml_path: "mujoco_menagerie/unitree_go2/scene.xml"
   decimation: 10

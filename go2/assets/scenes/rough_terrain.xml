@@ -1,0 +1,66 @@
+<!--把Go2机器人加载到一个基于高度场的崎岖地形中-->
+
+<mujoco model="go2 rough terrain">
+  <include file="../../../mujoco_menagerie/unitree_go2/go2.xml"/>
+
+  <!-- 覆盖被include文件中的meshdir -->
+  <compiler
+      angle="radian"
+      meshdir="../../../mujoco_menagerie/unitree_go2/assets"
+      autolimits="true"/>
+
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6"
+               ambient="0.3 0.3 0.3"
+               specular="0 0 0"/>
+    <rgba haze="0.15 0.25 0.35 1"/>
+    <global azimuth="-130" elevation="-20"/>
+  </visual>
+
+  <asset>
+    <texture
+        type="skybox"
+        builtin="gradient"
+        rgb1="0.3 0.5 0.7"
+        rgb2="0 0 0"
+        width="512"
+        height="3072"/>
+
+    <texture
+        type="2d"
+        name="ground_texture"
+        builtin="checker"
+        rgb1="0.2 0.3 0.4"
+        rgb2="0.1 0.2 0.3"
+        width="300"
+        height="300"/>
+
+    <material
+        name="ground_material"
+        texture="ground_texture"
+        texuniform="true"
+        texrepeat="20 20"/>
+
+    <!-- 40m × 40m，高度最多8cm -->
+    <hfield
+        name="rough_terrain"
+        nrow="257"
+        ncol="257"
+        size="20 20 0.08 0.10"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 1.5"
+           dir="0 0 -1"
+           directional="true"/>
+
+    <!-- 保持名称floor，现有接触检测不需要修改 -->
+    <geom
+        name="floor"
+        type="hfield"
+        hfield="rough_terrain"
+        pos="0 0 -0.04"
+        material="ground_material"
+        friction="0.8 0.02 0.01"/>
+  </worldbody>
+</mujoco>
