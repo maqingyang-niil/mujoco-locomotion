@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 
 ROOT := ..
-RUN ?= go2_ppo_rough
+RUN ?= go2_ppo_rough_terrain
 UV := cd $(ROOT) && uv run
 PY := $(UV) python -m
 CONFIG ?= go2/configs/rough_terrain_config.yaml
@@ -95,6 +95,7 @@ gait-analysis:
 	$(PY) go2.scripts.gait_analysis \
 		--model $(MODEL) \
 		--vec-normalize $(VECNORMALIZE) \
+		--config $(CONFIG) \
 		--gait $(GAIT) \
 		--cmd $(CMD) \
 		--frequency $(FREQ) \

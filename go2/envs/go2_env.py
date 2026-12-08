@@ -246,8 +246,19 @@ class Go2Env(gym.Env):
         ground_height=self._terrain_height(x,y)
         return float(self.data.qpos[2]-ground_height)
 
+    # 课程相关函数
+    '''
+    设置采样器的采样范围
+    '''
     def set_command_ranges(self,gait,ranges):
         self.command_sampler.set_ranges(gait,ranges)
+
+    '''
+    设置生成地形的粗糙程度
+    '''
+    def set_terrain_height_range(self,height_range):
+        lo,hi=map(float,height_range)
+        self.terrain_height_range=(lo,hi)
 
     # 设置命令
     '''

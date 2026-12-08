@@ -79,3 +79,14 @@ class CommandCurriculumCallback(BaseCallback):
             self.logger.record(f"curriculum/{gait}/max_yaw_rate",r.ang_vel_yaw[1])
 
             self._push_ranges(gait)
+
+
+class TerrainCurriculumCallback(BaseCallback):
+    def __init__(self,
+                 initial_max_height:float,
+                 final_max_height:float,
+                 threshold:float=0.85,
+                 decay_threshold:float=0.55,
+                 
+                 verbose:int=0):
+        super().__init__(verbose)

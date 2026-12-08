@@ -2,7 +2,7 @@ import argparse
 from cmath import phase
 import os
 import pickle
-import sys
+import yaml
 from typing import final
 from matplotlib import axis
 from pathlib import Path
@@ -193,7 +193,8 @@ def main():
     p=argparse.ArgumentParser(description="绘制步态分析图")
     p.add_argument("--model",type=str,default=GO2_ROOT/"models"/"go2_ppo_final.zip")
     p.add_argument("--vec-normalize",type=str,default=GO2_ROOT/"models"/"go2_ppo_vecnormalize.pkl")
-    p.add_argument("--xml",type=str,default=PROJ_ROOT/"mujoco_menagerie"/"unitree_go2"/"scene.xml")
+    p.add_argument("--xml",type=str,default=None)
+    p.add_argument("--config",type=str,default=GO2_ROOT / "configs" / "rough_terrain_config.yaml")
     p.add_argument("--gait", default="trot", choices=list(GAITS_TYPES))
     p.add_argument("--all-gaits", action="store_true")
     p.add_argument("--cmd", type=float, nargs=3, default=[1.0, 0.0, 0.0])
@@ -210,9 +211,19 @@ def main():
                 vecnorm = guess
                 break
     predict = load_policy(args.model, vecnorm)
-    env = Go2Env(xml_path=args.xml, randomize_dynamics=False, push_enable=False,
-                 command_resample_interval_s=0.0,
-                 max_episode_steps=args.steps + 200)
+    with open(args.config, encoding="utf-8") as f:
+        config = yaml.safe_load(f)
+
+    env_cfg = dict(config.get("environment") or {})
+    if args.xml is not None:
+        env_cfg["xml_path"] = args.xml
+    env_cfg.update(
+        randomize_dynamics=False,
+        push_enable=False,
+        command_resample_interval_s=0.0,
+        max_episode_steps=args.steps + 200,
+    )
+    env = Go2Env(**env_cfg)
     os.makedirs(args.out_dir, exist_ok=True)
 
     gaits=[g for g in GAITS_TYPES if g!="stand"] if args.all_gaits else [args.gait]
