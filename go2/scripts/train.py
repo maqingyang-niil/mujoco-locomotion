@@ -1,6 +1,3 @@
-
-
-
 import argparse
 import yaml
 from stable_baselines3 import PPO
@@ -14,7 +11,7 @@ from stable_baselines3.common.callbacks import (
     CheckpointCallback,
     EvalCallback,
 )
-from go2.callbacks.curriculum import CommandCurriculumCallback
+from go2.callbacks.curriculum import CommandCurriculumCallback,TerrainCurriculumCallback
 from go2.callbacks.logging import RewardTermLoggerCallback,EpisodeStatesCallback
 from pathlib import Path
 import os
@@ -87,6 +84,7 @@ def main():
     reward_cfg=config["reward"]
     train_cfg=config["training"]
     log_cfg=config["logging"]
+    terrain_curriculum_cfg=config.get("terrain_curriculum") or {}
 
     seed=args.seed if args.seed is not None else train_cfg.get("seed",0)
     n_envs=args.n_env if args.n_env is not None else train_cfg.get("n_envs",16)
@@ -99,8 +97,25 @@ def main():
 
     env_kwargs=build_env_kwargs(config)
 
-    #评估环境参数
+    # 评估环境始终使用课程的最终难度，训练环境从初始难度开始。
     eval_kwargs=dict(env_kwargs)
+    terrain_curriculum_enabled=(
+        terrain_curriculum_cfg.get("enable",False)
+        and env_cfg.get("terrain_enable",False)
+    )
+    if terrain_curriculum_enabled:
+        initial_max_height=float(
+            terrain_curriculum_cfg.get("initial_max_height",0.0)
+        )
+        final_max_height=float(
+            terrain_curriculum_cfg.get(
+                "final_max_height",
+                env_cfg.get("terrain_height_range",[0.0,0.01])[1],
+            )
+        )
+        env_kwargs["terrain_height_range"]=(0.0,initial_max_height)
+        eval_kwargs["terrain_height_range"]=(0.0,final_max_height)
+
     eval_kwargs.update(randomize_dynamics=False,push_enable=False)
 
     if args.vec_env=="subproc":
@@ -143,6 +158,19 @@ def main():
                 threshold=curriculum_cfg.get("threshold",0.85),
                 decay_threshold=curriculum_cfg.get("decay_threshold",0.55),
                 step=curriculum_cfg.get("step",0.05),
+            )
+        )
+
+    if terrain_curriculum_enabled:
+        callbacks.append(
+            TerrainCurriculumCallback(
+                initial_max_height=terrain_curriculum_cfg.get("initial_max_height",0.0),
+                final_max_height=terrain_curriculum_cfg.get("final_max_height",env_cfg.get("terrain_height_range",[0.0,0.01])[1]),
+                threshold=terrain_curriculum_cfg.get("threshold",0.90),
+                decay_threshold=terrain_curriculum_cfg.get("decay_threshold",0.55),
+                step=terrain_curriculum_cfg.get("step",0.05),
+                max_fall_rate=terrain_curriculum_cfg.get("max_fall_rate",0.2),
+                min_episodes=terrain_curriculum_cfg.get("min_episodes",32),
             )
         )
 

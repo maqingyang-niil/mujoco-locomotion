@@ -87,6 +87,101 @@ class TerrainCurriculumCallback(BaseCallback):
                  final_max_height:float,
                  threshold:float=0.85,
                  decay_threshold:float=0.55,
-                 
+                 step:float=0.05,
+                 max_fall_rate:float=0.2,
+                 min_episodes:int=32,
+                 initial_level:float=0.0,
                  verbose:int=0):
         super().__init__(verbose)
+        if initial_max_height<0.0:
+            raise ValueError("initial max height 不能小于0")
+        if initial_max_height>=final_max_height:
+            raise ValueError("final max height 必须大于 initial max height")
+
+        if not 0.0<step<=1.0:
+            raise ValueError("step 必须在0和1之间")
+
+        self.initial_max_height=float(initial_max_height)
+        self.final_max_height=float(final_max_height)
+        self.threshold=float(threshold)
+        self.decay_threshold=float(decay_threshold)
+        self.max_fall_rate=float(max_fall_rate)
+        self.min_episodes=int(min_episodes)
+        self.step=float(step)
+        self.level=float(np.clip(initial_level,0.0,1.0))
+        self._score=[]
+        self._episode_count=0
+        self._fall_count=0
+        self._pushed_level=None
+
+    @property
+    def max_height(self)->float:
+        return (1.0-self.level)*self.initial_max_height+self.level*self.final_max_height
+
+    @property
+    def height_range(self)->tuple:
+        return (0.0,self.max_height)
+
+    def _push_range(self,force:bool=False)->None:
+        if not force and self._pushed_level==self.level:
+            return
+        '''
+        使用多个并行环境,env_method调用每个环境内部的指定函数
+        '''
+        self.training_env.env_method("set_terrain_height_range",self.height_range)
+        self._pushed_level=self.level
+
+    def _on_training_start(self)->None:
+        self._push_range(force=True)
+
+    def _on_step(self)->bool:
+        infos=self.locals.get("infos",())
+        dones=self.locals.get("dones",np.zeros(len(infos),dtype=bool))
+        for done,info in zip(dones,infos):
+            score=info.get("tracking_score")
+            if score is not None:
+                self._score.append(float(score))
+
+            if not done:
+                continue
+
+            self._episode_count+=1
+            time_limit=info.get("TimeLimit.truncated",False)
+            if not time_limit:
+                self._fall_count+=1
+        return True
+
+    def _on_rollout_end(self)->None:
+        if self._episode_count<self.min_episodes:
+            return
+        mean_score=float(np.mean(self._score)) if self._score else 0.0
+        fall_rate=self._fall_count/max(1,self._episode_count)
+        old_level=self.level
+        if mean_score>=self.threshold and fall_rate<=self.max_fall_rate:
+            self.level=min(1.0,self.level+self.step)
+        elif mean_score<self.decay_threshold or fall_rate>self.max_fall_rate:
+            self.level=max(0.0,self.level-self.step)
+
+        self.logger.record(
+            "curriculum/terrain/tracking_score",
+            mean_score,
+        )
+        self.logger.record(
+            "curriculum/terrain/fall_rate",
+            fall_rate,
+        )
+        self.logger.record(
+            "curriculum/terrain/level",
+            self.level,
+        )
+        self.logger.record(
+            "curriculum/terrain/max_height",
+            self.max_height,
+        )
+
+        self._score.clear()
+        self._episode_count = 0
+        self._fall_count = 0
+
+        if self.level != old_level:
+            self._push_range()

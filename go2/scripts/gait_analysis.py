@@ -215,6 +215,17 @@ def main():
         config = yaml.safe_load(f)
 
     env_cfg = dict(config.get("environment") or {})
+    terrain_curriculum_cfg = config.get("terrain_curriculum") or {}
+    if env_cfg.get("terrain_enable", False):
+        if terrain_curriculum_cfg.get("enable", False):
+            max_height = terrain_curriculum_cfg.get(
+                "final_max_height",
+                env_cfg.get("terrain_height_range", (0.0, 0.01))[1],
+            )
+        else:
+            max_height = env_cfg.get("terrain_height_range", (0.0, 0.01))[1]
+        max_height = float(max_height)
+        env_cfg["terrain_height_range"] = (max_height, max_height)
     if args.xml is not None:
         env_cfg["xml_path"] = args.xml
     env_cfg.update(

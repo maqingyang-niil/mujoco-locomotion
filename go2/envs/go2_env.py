@@ -2,8 +2,6 @@ from pathlib import Path
 import gymnasium as gym
 import numpy as np
 import mujoco
-import mujoco.viewer
-import os
 from gymnasium import spaces
 from .commands import CommandRanges,Command,CommandCurriculum,CommandSampler
 from . import gaits as gait_module
@@ -247,6 +245,7 @@ class Go2Env(gym.Env):
         return float(self.data.qpos[2]-ground_height)
 
     # 课程相关函数
+    # 传入参数的合法性由调用者检查
     '''
     设置采样器的采样范围
     '''
